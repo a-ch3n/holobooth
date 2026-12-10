@@ -33,10 +33,14 @@ if (arg === 'off') {
 }
 
 if (!arg || !key) {
-  fail('Usage: npm run connect-server -- <server address> <kiosk key>\n  Both are printed at the end of the server setup (deploy/setup-vps.sh).');
+  // `npm run connect-server --address key` (no space after --) hands npm the
+  // address as one of its own settings: only the key arrives here.
+  const ate = Object.keys(process.env).find(k => /^npm_config_.*(vercel|sslip|\.app|\.com|\.io)/i.test(k));
+  fail(`Usage: npm run connect-server -- <server address> <kiosk key>${ate || (arg && !key) ? '\n  Only one value arrived: put a SPACE after the two dashes ( -- https://… KEY ).' : ''}\n  The address is your server's (Vercel: the live one under Settings → Domains), the key is its KIOSK_KEY.`);
 }
 let url;
-try { url = new URL(arg); } catch { fail(`"${arg}" isn't a web address. It looks like https://203-0-113-5.sslip.io`); }
+const withScheme = /^[a-z]+:\/\//i.test(arg) ? arg : `https://${arg}`;
+try { url = new URL(withScheme); } catch { fail(`"${arg}" isn't a web address. It looks like https://holobooth-yourteam.vercel.app`); }
 if (url.protocol !== 'https:' && !/^(127\.|localhost$)/.test(url.hostname)) {
   fail(`Use the https:// address the setup printed, not ${url.protocol}//`);
 }
@@ -46,7 +50,13 @@ console.log(`Checking ${base} …`);
 let health;
 try {
   const r = await fetch(`${base}/health`, { signal: AbortSignal.timeout(15000) });
-  health = await r.json();
+  const text = await r.text();
+  if (/^\s*</.test(text)) {
+    fail(/vercel\.app$/i.test(url.hostname)
+      ? `${base} answered with a web page (most likely Vercel's login), not the HoloBooth server.\n  Use the project's LIVE address: Vercel → the project → Settings → Domains (not a deployment address with a random part like -f6mgctro5-).\n  If the live address also asks for a Vercel login: Settings → Deployment Protection → Vercel Authentication → Standard Protection, or off.`
+      : `${base}/health answered with a web page, not the HoloBooth server (HTTP ${r.status}). Is that the server's address?`);
+  }
+  health = JSON.parse(text);
   if (!health.ok) throw new Error(`answered ${r.status}`);
 } catch (e) {
   fail(`The server isn't answering at ${base}/health (${e.cause?.code || e.message}).\n  Is the address right, is this PC online, and did the setup finish? On the server: journalctl -u holobooth -n 50`);
