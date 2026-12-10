@@ -645,11 +645,58 @@ send the price it showed, and the server refuses the sale (409, "Price
 mismatch") if the two copies of the config disagree, so update the server
 whenever you change a price.
 
+### Vercel (photos and QR payments, no server to rent)
+
+The same server runs as a Vercel function (`api/index.js`), on the Vercel
+project that already hosts this repo, with the guests' photos in **Vercel
+Blob**. `vercel.json` sends `/media`, `/d`, `/qr`, `/checkout`, `/ai`,
+`/webhooks`, `/health` and `/key-check` to it; everything else stays the
+static booth. Photos are stored **private**: a guest reaches theirs only
+through its unguessable `/d/<id>` link, and Vercel deletes each file after
+`delivery.retentionDays` (30). The booth uploads one file per request,
+because Vercel takes at most 4.5 MB per request; a picture bigger than
+4 MB is sent as a high-quality JPEG instead.
+
+**Plan:** Vercel's free Hobby plan is for non-commercial use only. For paid
+events the project needs Vercel **Pro**. Blob storage and function use are
+billed by Vercel; see its pricing page.
+
+One-time setup, in the Vercel dashboard (vercel.com → the holobooth
+project):
+
+1. **Photo storage.** **Storage** tab → **Create** → **Blob**. Choose
+   **Private** if asked, then connect it to this project (all
+   environments). Vercel adds `BLOB_READ_WRITE_TOKEN` by itself. (If the
+   store was created **Public**, also add `BLOB_ACCESS` = `public`.)
+2. **Keys.** **Settings → Environment Variables**, for **Production**:
+   - `KIOSK_KEY`: a long random password the booth sends with every upload
+     and sale. Make one: Mac/Linux `openssl rand -hex 32`; Windows
+     PowerShell `[guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')`.
+   - `STRIPE_SECRET_KEY`: your `sk_live_…` key (or `sk_test_…` to test).
+     Paste it only here.
+3. **Deploy.** Environment variables apply to new deployments: merge to
+   `main`, or **Deployments** → the latest → **⋯ → Redeploy**.
+4. **Check.** Open `https://<your-project>.vercel.app/health` (the
+   address is under **Settings → Domains**). It should say `"ok":true`,
+   `"stripe":true` and `"storage":"blob"`.
+5. **Connect the booth PC**, in the holobooth folder:
+   ```powershell
+   npm run connect-server -- https://<your-project>.vercel.app <KIOSK_KEY>
+   ```
+   Then restart the booth (`npm start`). Operator panel → **System →
+   Event mode → QR only** for QR payments.
+
+Download links use the project's production address
+(`VERCEL_PROJECT_PRODUCTION_URL`), or `PUBLIC_URL` if you set one (a
+custom domain). Prices come from this repo's `config/booth.config.json`,
+so after changing a price, push it to `main` and let Vercel redeploy, or
+the server refuses the sale ("Price mismatch").
+
 ### Cloud server (download links that work on any phone)
 
 Run locally, the download QR points at the booth PC, which only phones on
 the same Wi-Fi can reach, and it dies when the booth PC is packed away.
-Put `server/index.js` on a ~$5/month VPS instead (DigitalOcean, Hetzner,
+Use Vercel (above), or put `server/index.js` on a ~$5/month VPS instead (DigitalOcean, Hetzner,
 Vultr, Lightsail: Ubuntu 24.04, 1 GB RAM). One script sets up Node, HTTPS
 (Caddy + Let's Encrypt), a systemd service and the keys. It installs
 `main`, the same code as the booth PC, so both have the same prices:

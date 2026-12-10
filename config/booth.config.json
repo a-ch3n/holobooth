@@ -304,29 +304,29 @@
     "timeoutMs": 6000
   },
   "payments": {
-    "//": "provider: 'stripe-smart-reader' | 'stripe-terminal' | 'stripe-qr' | 'mock'. Use 'mock' for development with no hardware.",
+    "//": "provider: 'stripe-qr' | 'stripe-smart-reader' | 'stripe-terminal' | 'free' | 'mock'. This booth runs QR only: guests scan the code and pay on their own phone (Apple Pay, Google Pay or card) on Stripe's checkout page. Change it from the operator panel → Event mode, not here.",
     "//stripe-smart-reader": "Reader is a WisePOS E or S700 — has its own Wi-Fi/Ethernet, so server/index.js drives it directly over the internet. No phone, no companion app: just this PC and the reader. Register it once with `npm run reader:register` (see README > Payments), which gives you the reader id to put in reader.id below.",
     "//stripe-terminal": "Reader is an M2, which is Bluetooth-only — the kiosk can't drive it directly. A phone running the companion app (companion-app/) pairs with the M2 and does the actual collecting; the kiosk only creates the sale and polls for it to be paid. See server/index.js's /sessions and /booths/:boothId/pending, and companion-app/README.md for pairing the phone. Set COMPANION_APP_KEY on the server and give the same value to the phone app so random devices can't poll your booth's payments.",
     "//testing": "npm run dev always uses mock payments (TEST MODE badge on screen), whatever provider says. npm start uses provider below. npm run dev:live = dev window with real payments; npm run start:test = full-screen kiosk with mock payments (rehearsal).",
     "//free": "provider 'free' = a free event (the host paid for the booth): no pay screen, products show freeLabel instead of a price. Switch modes from the operator panel → Event mode; see docs/EVENT-GUIDE.md.",
     "freeLabel": "Free",
-    "provider": "stripe-smart-reader",
-    "//offerQr": "true: the pay screen shows the card reader AND a QR code at the same time. The customer taps the WisePOS E or scans and pays on their phone; the first payment wins, the other is cancelled, and a payment that lands at the same instant is refunded automatically.",
+    "provider": "stripe-qr",
+    "//offerQr": "Card reader events only (Event mode → Card reader + QR): true shows the QR code next to the reader, the first payment wins, the other is cancelled, and a payment that lands at the same instant is refunded automatically.",
     "offerQr": true,
     "//serverUrl": "127.0.0.1 when the server runs on this same PC (smart reader, QR). The M2's phone needs the PC's LAN IP instead, e.g. http://192.168.1.11:4242.",
     "serverUrl": "http://127.0.0.1:4242",
     "stripe": {
       "publishableKey": "pk_live_51UC0PHGZUT57A45HuaGS9jqtRee5v0TtKo9FDVVpqca7qVkBpRDEFEka9llzsNmsbxchERupMKPVuQcpoolVCo5o00evnae4cG",
       "locationId": "tml_Gqwbw5yrW85LOz",
-      "//simulated": "stripe-smart-reader + a test key (sk_test_...): the server creates a simulated reader by itself at boot, no registration needed. Press T on the pay screen to tap a card, D to decline. Set false for the real reader and a live key.",
-      "simulated": true
+      "//simulated": "Card reader only (stripe-smart-reader). With a test key (sk_test_...), true makes the server create a simulated reader at boot: press T on the pay screen to tap a card, D to decline. Ignored with a live key.",
+      "simulated": false
     },
     "reader": {
       "//": "stripe-smart-reader only. The tmr_... id `npm run reader:register` prints. STRIPE_READER_ID on the server overrides this.",
       "id": null
     },
     "qr": {
-      "checkoutBaseUrl": "https://pay.yourbooth.com/c",
+      "//": "How often the kiosk checks whether the QR checkout was paid, and how long the pay screen waits before giving up.",
       "pollIntervalMs": 1500,
       "timeoutMs": 180000
     },
@@ -334,7 +334,8 @@
       "email": false,
       "sms": false,
       "print": false
-    }
+    },
+    "//stripe-qr": "QR only: no card reader. The payment server (the cloud server, or `npm run server` on this PC) holds the Stripe secret key and creates a Stripe Checkout page per sale; the kiosk shows it as a QR code and moves on as soon as it's paid. A test key (sk_test_...) takes test cards like 4242 4242 4242 4242; a live key (sk_live_...) takes real money."
   },
   "printer": {
     "//": "DNP DS40, 300 dpi, 6x4 media. Every page goes to the printer as its native page, 1844x1240 (6x4 landscape, 2-inch cut at y = 620), and is saved as a PNG before printing (media/<date>/prints/).",
