@@ -930,6 +930,21 @@ async function startFreeSession() {
   go(cameraAngles().length >= 2 ? 'angle' : 'capture');
 }
 
+/**
+ * A payment error for the pay screen. "Failed to fetch" (the browser's words
+ * for "no answer from that address") becomes which server it couldn't reach
+ * and what the operator does about it.
+ */
+function payErrorText(msg) {
+  if (!/failed to fetch|networkerror|load failed|fetch failed|err_connection|err_name/i.test(String(msg))) return msg;
+  const url = S.cfg.payments?.serverUrl || '(no server set)';
+  const local = /\/\/(127\.|localhost)/.test(url);
+  return `Payments are unavailable right now — please ask the operator.\n(Can't reach the payment server at ${url}. `
+    + (local
+      ? 'Connect this booth to your online server: npm run connect-server -- <address> <key>, or start npm run server on this PC.)'
+      : 'Check this PC is online, and that the server is up: open its /health page.)');
+}
+
 ON_ENTER.pay = async () => {
   $('#pay-amount').textContent = money(S.product.amount);
   $('#pay-product').textContent = S.product.name;
@@ -953,7 +968,7 @@ ON_ENTER.pay = async () => {
   try {
     await S.pay.init();
   } catch (e) {
-    status.textContent = e.message;
+    status.textContent = payErrorText(e.message);
     status.classList.add('err');
     return;
   }
@@ -969,7 +984,7 @@ ON_ENTER.pay = async () => {
 
   if (!res.ok) {
     if (res.error === 'cancelled') return;
-    status.textContent = res.error;
+    status.textContent = payErrorText(res.error);
     status.classList.add('err');
     await sleep(2600);
     go('product');

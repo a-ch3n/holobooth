@@ -226,7 +226,7 @@ body.debug { cursor: auto; }
 @keyframes breathe { 50% { transform: scale(1.18); opacity: .55; } }
 .reader-icon { font-size: 78px; color: var(--accent-2); position: relative; }
 .pay-status { font-size: 21px; font-weight: 700; min-height: 30px; margin-bottom: 26px; }
-.pay-status.err { color: var(--bad); }
+.pay-status.err { color: var(--bad); white-space: pre-line; font-size: 17px; line-height: 1.4; }
 
 /* -------------------------------------------------------- camera angle */
 .angle-card { text-align: center; max-width: 960px; width: 100%; }
