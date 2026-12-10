@@ -72,11 +72,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const formatPct = pct => (pct > 0 && pct < 1 ? pct.toFixed(1) : Math.round(pct)) + '%';
 const isToughRarity = id => RARITY_ORDER.indexOf(id) >= RARITY_ORDER.indexOf('rare');
 
-/** Odds markup shared by the product screen and the reveal's tap-to-open cover. */
+/**
+ * Odds markup shared by the product screen and the reveal's tap-to-open
+ * cover: one row per rarity, label left, odds right. The UI is monochrome
+ * (the cards bring the colour), so no rarity colours here; the rarest row
+ * is marked for its chrome treatment.
+ */
 function oddsBreakdownHtml(odds) {
+  const rarest = RARITY_ORDER[RARITY_ORDER.length - 1];
   return odds.map(o => `
-    <span class="odds-pill${isToughRarity(o.rarity) ? ' tough' : ''}" style="--c:${o.rarityColor}">
-      <i></i>${o.rarityLabel} <b>${formatPct(o.pct)}</b>
+    <span class="odds-pill${isToughRarity(o.rarity) ? ' tough' : ''}${o.rarity === rarest ? ' rarest' : ''}">
+      <span class="odds-label">${o.rarityLabel}</span> <b>${formatPct(o.pct)}</b>
     </span>`).join('');
 }
 
@@ -1956,8 +1962,8 @@ ON_ENTER.reveal = () => {
   const r = RARITIES[S.card.rarity];
   const el = $('#pull-rarity');
   el.textContent = r.label;
-  el.style.color = r.color;
-  $('#rarity-burst').style.setProperty('--burst', r.color);
+  // Monochrome label; the rarest pull gets chrome lettering (kiosk.css).
+  el.classList.toggle('secret', S.card.rarity === RARITY_ORDER[RARITY_ORDER.length - 1]);
   const pfr = currentFrame();
   const named = S.personal.name.trim();
   $('#pull-name').textContent = named ? S.personal.name.trim() : pfr.name;
@@ -2170,7 +2176,7 @@ ON_ENTER.admin = async () => {
     <div class="card-panel">
       <h3>Pull distribution</h3>
       ${Object.entries(RARITIES).map(([id, r]) =>
-        `<div class="kv"><span style="color:${r.color}">${r.symbol} ${r.label}</span><b>${stats.byRarity?.[id] || 0}</b></div>`).join('')}
+        `<div class="kv"><span>${r.symbol} ${r.label}</span><b>${stats.byRarity?.[id] || 0}</b></div>`).join('')}
     </div>
 
     <div class="card-panel">
@@ -2214,7 +2220,7 @@ ON_ENTER.admin = async () => {
         ? printers.map(p => {
             const tag = [p.willUse && '4x6', p.willUseStrips && 'STRIPS'].filter(Boolean).join(' + ');
             const btn = (role, label) => `<button class="btn btn-ghost" style="padding:4px 10px;font-size:12px;margin-left:6px" data-use-printer="${escapeHtml(p.name)}" data-role="${role}">${label}</button>`;
-            return `<div class="kv"><span>${escapeHtml(p.displayName || p.name)}${tag ? ` <b style="color:var(--accent)">· ${tag}</b>` : ''}</span><b>${window.booth.printers.use
+            return `<div class="kv"><span>${escapeHtml(p.displayName || p.name)}${tag ? ` <b style="color:var(--hb-silver)">· ${tag}</b>` : ''}</span><b>${window.booth.printers.use
               ? `${p.willUse ? '' : btn('cards', '4x6')}${p.willUseStrips ? '' : btn('strips', 'Strips')}`
               : p.isDefault ? 'DEFAULT' : ''}</b></div>`;
           }).join('')
@@ -2501,5 +2507,5 @@ function blobToDataUrl(blob) {
 }
 
 boot().catch(e => {
-  document.body.innerHTML = `<pre style="color:#ff8080;padding:40px;font:14px monospace">Startup failed:\n${e.stack}</pre>`;
+  document.body.innerHTML = `<pre style="color:#E5484D;background:#000;padding:40px;font:14px monospace">Startup failed:\n${e.stack}</pre>`;
 });

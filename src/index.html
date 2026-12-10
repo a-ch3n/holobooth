@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HoloBooth</title>
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23000'/%3E%3Cg transform='translate%2813.5 7%29 scale%280.2174%29'%3E%3Crect x='7' y='7' width='156' height='216' rx='14' fill='none' stroke='%23C9D0DA' stroke-width='14'/%3E%3Cpath d='M85 92 L91 109 L108 115 L91 121 L85 138 L79 121 L62 115 L79 109 Z' fill='%23C9D0DA'/%3E%3C/g%3E%3C/svg%3E">
+<meta name="theme-color" content="#000000">
 <link rel="stylesheet" href="css/kiosk.css">
 </head>
 <body>
@@ -15,8 +16,8 @@
   <section class="screen" data-screen="attract">
     <div class="attract-bg"></div>
     <div class="attract-inner">
-      <div class="logo">HOLO<span>BOOTH</span></div>
-      <h1 id="attract-headline">PICK YOUR CARD. STRIKE A POSE.</h1>
+      <div class="attract-logo" data-hb-logo="stacked"></div>
+      <h1 id="attract-headline" class="hb-chrome-text">You're the rare pull.</h1>
       <p class="sub" id="attract-sub">Collect all 23 frames this season</p>
 
       <div class="drop-strip" id="drop-strip" hidden>
@@ -24,7 +25,7 @@
         <span id="drop-text">Limited drop live now</span>
       </div>
 
-      <button class="btn btn-xl" data-go="pick">START — TAP HERE</button>
+      <button class="btn btn-xl" data-go="pick">TAP TO START</button>
 
       <div class="recent" id="recent-pulls"></div>
     </div>
@@ -112,10 +113,7 @@
       <div class="pay-card">
         <div class="pay-amount" id="pay-amount">$0.00</div>
         <div class="pay-product" id="pay-product"></div>
-        <div class="reader" id="reader-visual">
-          <div class="reader-glow"></div>
-          <div class="reader-icon">▭</div>
-        </div>
+        <div class="reader" id="reader-visual" data-hb-logo="card" aria-hidden="true"></div>
         <div class="pay-status" id="pay-status">Getting the reader ready…</div>
         <img class="qr" id="pay-qr" hidden alt="Scan to pay">
         <button class="btn btn-ghost" id="pay-cancel">Cancel</button>
@@ -241,8 +239,7 @@
         <div class="rarity-burst" id="rarity-burst"></div>
         <canvas id="card-canvas" width="750" height="1050"></canvas>
         <button class="pack-cover" id="pack-cover">
-          <span class="pack-cover-glow"></span>
-          <span class="pack-cover-mark">✦</span>
+          <span class="pack-cover-mark" data-hb-logo="mark" aria-hidden="true"></span>
           <span class="pack-cover-cta">TAP TO OPEN</span>
         </button>
       </div>
@@ -259,7 +256,7 @@
           <div class="dl" id="dl-block" hidden>
             <img id="dl-qr" alt="Download QR">
             <div>
-              <strong>Scan to keep it</strong>
+              <strong>Scan for your digital copy and GIF</strong>
               <span id="dl-url"></span>
             </div>
           </div>
@@ -279,7 +276,7 @@
   <section class="screen" data-screen="thanks" hidden>
     <div class="center">
       <div class="thanks">
-        <div class="big">✦</div>
+        <div class="big" data-hb-logo="mark" aria-hidden="true"></div>
         <h1>Take your card from the tray</h1>
         <p id="thanks-sub"></p>
         <button class="btn btn-lg" data-go="attract">Done</button>
@@ -314,6 +311,7 @@
   <div class="toast" id="toast" hidden></div>
 </div>
 
+<script type="module" src="js/brand.js"></script>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

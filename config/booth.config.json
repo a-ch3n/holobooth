@@ -402,7 +402,7 @@
     "printCollectorIdOnCard": true
   },
   "attract": {
-    "headline": "CHOOSE YOUR CREATURE.",
+    "headline": "You're the rare pull.",
     "sub": "Catch all {{count}} cards in the Base Set",
     "showRecentPulls": true,
     "showDropTimer": true
