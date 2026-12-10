@@ -80,8 +80,11 @@ let READER_ID = process.env.STRIPE_READER_ID || CONFIG.payments?.reader?.id || n
  */
 async function ensureSimulatedReader() {
   if (!SIMULATED || !stripe || READER_ID) return;
+  // Simulated readers only exist in test mode: with a live key, simply use
+  // the real reader (STRIPE_READER_ID / payments.reader.id).
   if (!process.env.STRIPE_SECRET_KEY.startsWith('sk_test_')) {
-    throw new Error('payments.stripe.simulated is on, but STRIPE_SECRET_KEY is a live key — simulated readers only exist in test mode.');
+    console.log('  reader:  live key — payments.stripe.simulated ignored, using the real reader');
+    return;
   }
   let location = CONFIG.payments?.stripe?.locationId || null;
   if (location) {
