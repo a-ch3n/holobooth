@@ -1886,15 +1886,48 @@ async function saveLocalCopies() {
   for (const f of await sessionFiles()) await window.booth.media.save({ name: `${stamp}-${f.name}`, dataUrl: f.dataUrl });
 }
 
-async function uploadMedia() {
-  const files = await sessionFiles();
+/**
+ * One file per request (the server may be a Vercel function, which takes at
+ * most 4.5 MB per request): start the session, PUT each file, then finish.
+ * server/index.js → POST /media/session, PUT /media/<id>/<name>, POST /media/<id>/done.
+ */
+const UPLOAD_MAX_BYTES = 4_000_000;
 
-  const res = await fetch(S.cfg.delivery.uploadUrl, {
-    method: 'POST', headers: kioskHeaders(S.cfg.server?.kioskKey),
-    body: JSON.stringify({ files, card: S.card, collectorId: null }),
+/** A session file as bytes; a PNG too big for one request is re-encoded as a high-quality JPEG. */
+async function uploadable({ name, dataUrl }) {
+  let blob = await (await fetch(dataUrl)).blob();
+  if (blob.size > UPLOAD_MAX_BYTES && blob.type === 'image/png') {
+    const bmp = await createImageBitmap(blob);
+    const c = newCanvas({ W: bmp.width, H: bmp.height });
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(bmp, 0, 0);
+    blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92));
+    name = name.replace(/\.png$/i, '.jpg');
+  }
+  return { name, blob };
+}
+
+async function uploadMedia() {
+  const files = await Promise.all((await sessionFiles()).map(uploadable));
+  const base = S.cfg.delivery.uploadUrl.replace(/\/+$/, '');
+  const key = S.cfg.server?.kioskKey;
+  const call = async (url, init) => {
+    const res = await fetch(url, init);
+    if (!res.ok) throw new Error(`upload: ${res.status} ${await res.text()}`);
+    return res.json();
+  };
+  const names = files.map(f => f.name);
+  const { id } = await call(`${base}/session`, {
+    method: 'POST', headers: kioskHeaders(key),
+    body: JSON.stringify({ card: S.card, collectorId: null, files: names }),
   });
-  if (!res.ok) throw new Error(`upload: ${res.status} ${await res.text()}`);
-  const { url } = await res.json();
+  for (const f of files) {
+    await call(`${base}/${id}/${encodeURIComponent(f.name)}`, {
+      method: 'PUT', headers: { ...kioskHeaders(key), 'content-type': f.blob.type || 'application/octet-stream' }, body: f.blob,
+    });
+  }
+  const { url } = await call(`${base}/${id}/done`, { method: 'POST', headers: kioskHeaders(key), body: JSON.stringify({ files: names }) });
   S.downloadUrl = url;
 
   $('#dl-url').textContent = url;

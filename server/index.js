@@ -1,8 +1,9 @@
 /**
  * HoloBooth local server.
  *
- * Runs on the booth PC (or a small VPS if you want the download links to work
- * off the venue's network). Three responsibilities:
+ * Runs on the booth PC, a small VPS, or as a Vercel function (api/index.js)
+ * — anywhere the download links should work off the venue's network. Three
+ * responsibilities:
  *
  *   1. Hold the Stripe secret key. The kiosk UI never sees it — it only asks
  *      this server to create and drive PaymentIntents. That is the difference
@@ -24,6 +25,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const QRCode = require('qrcode');
+const { createStorage, safeName, isFileName } = require('./storage');
 
 // booth.config.local.json (gitignored) lets a cloud server go live — reader
 // id, simulated: false — without committing any of it to the public repo.
@@ -36,8 +38,14 @@ const PORT = Number(process.env.PORT || 4242);
 // On the VPS: 127.0.0.1, so only Caddy (TLS) reaches it. Locally: all
 // interfaces, because the M2's phone connects over the LAN.
 const HOST = process.env.HOST || '0.0.0.0';
-/** e.g. https://203-0-113-5.sslip.io — set when this runs somewhere public. Download links are built from it. */
-const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '') || null;
+/**
+ * e.g. https://203-0-113-5.sslip.io — set when this runs somewhere public.
+ * Download links are built from it. On Vercel it defaults to the project's
+ * production address, so the links outlive any one deployment.
+ */
+const PUBLIC_URL = (process.env.PUBLIC_URL
+  || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '')
+).replace(/\/+$/, '') || null;
 /**
  * Shared secret the kiosk sends as x-kiosk-key. Everything that creates,
  * cancels or refunds a sale, uploads files or spends API quota needs it.
@@ -45,7 +53,8 @@ const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '') || null;
  * set, because an open /terminal/refund on the internet is not an option.
  */
 const KIOSK_KEY = process.env.KIOSK_KEY || null;
-if (PUBLIC_URL && !KIOSK_KEY) {
+const KEY_MISSING = !!(PUBLIC_URL && !KIOSK_KEY);
+if (KEY_MISSING && !process.env.VERCEL) {
   console.error('PUBLIC_URL is set but KIOSK_KEY is not — refusing to start with open payment and upload endpoints.');
   process.exit(1);
 }
@@ -149,10 +158,16 @@ function requireProduct(req, res) {
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || null;
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash';
 
-fs.mkdirSync(MEDIA_DIR, { recursive: true });
+/** Guests' photos: this machine's disk, or Vercel Blob (server/storage.js). null = none usable (Vercel without a Blob store). */
+const storage = createStorage({ dir: MEDIA_DIR, retentionDays: RETENTION_DAYS });
 
 const app = express();
 app.use(cors());
+
+// On Vercel a missing key can't stop the process, so every request says what to fix.
+if (KEY_MISSING) {
+  app.use((_req, res) => res.status(503).json({ error: 'KIOSK_KEY is not set. Vercel → this project → Settings → Environment Variables: add KIOSK_KEY (any long random text), then redeploy.' }));
+}
 
 /**
  * Stripe webhooks need the raw request body to verify the signature, so this
@@ -210,11 +225,15 @@ app.get('/health', (_req, res) => res.json({
   stripe: !!stripe,
   stripeCatalogSynced: Object.keys(STRIPE_CATALOG).length,
   ai: !!GEMINI_API_KEY,
+  storage: storage ? storage.kind : 'NONE — connect a Vercel Blob store',
   provider: CONFIG.payments?.provider,
   reader: SMART_READER ? READER_ID : undefined,
   season: CONFIG.collection?.seasonId,
   uptime: process.uptime(),
 }));
+
+/** For `npm run connect-server`: 200 when the booth's kiosk key is right, 401 when not. */
+app.get('/key-check', requireKioskKey, (_req, res) => res.json({ ok: true, storage: storage ? storage.kind : null }));
 
 /* ========================================================= ai name gen */
 
@@ -589,29 +608,70 @@ app.get('/checkout/done', (_req, res) =>
 const MEDIA_ID = /^[a-f0-9]{8,32}$/;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
-function readMeta(id) {
-  if (!MEDIA_ID.test(id)) return null;
-  try { return JSON.parse(fs.readFileSync(path.join(MEDIA_DIR, id, 'meta.json'), 'utf8')); } catch { return null; }
+async function readMeta(id) {
+  if (!MEDIA_ID.test(id) || !storage) return null;
+  return storage.getMeta(id);
 }
 
-/** Kiosk uploads the finished card / strip / GIF and gets back a short link. */
-app.post('/media', requireKioskKey, jsonMedia, (req, res) => {
+const noStorage = res => res.status(503).json({ error: 'No photo storage: on Vercel, connect a Blob store to this project (Storage → Create → Blob), then redeploy.' });
+
+/**
+ * Upload, one file per request (Vercel caps a request at 4.5 MB, and a
+ * session is more than that):
+ *   POST /media/session  { card, collectorId, files: [names] } → { id, url }
+ *   PUT  /media/<id>/<name>   the file's bytes, with its content-type
+ *   POST /media/<id>/done     { files: [names] } — the page lists them from here
+ */
+app.post('/media/session', requireKioskKey, async (req, res) => {
+  if (!storage) return noStorage(res);
+  const { collectorId = null, card = null } = req.body || {};
+  const id = crypto.randomBytes(16).toString('hex');
+  try {
+    await storage.putMeta(id, { id, collectorId, card, files: [], complete: false, at: new Date().toISOString() });
+    res.json({ id, url: `${downloadBase(req)}/${id}` });
+  } catch (e) { res.status(500).json({ error: `storage: ${e.message}` }); }
+});
+
+app.put('/media/:id/:file', requireKioskKey, express.raw({ type: () => true, limit: '20mb' }), async (req, res) => {
+  if (!storage) return noStorage(res);
+  const name = safeName(req.params.file);
+  if (!MEDIA_ID.test(req.params.id) || !isFileName(name)) return res.status(400).json({ error: 'bad id or file name' });
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'empty file' });
+  const meta = await readMeta(req.params.id);
+  if (!meta) return res.status(404).json({ error: 'no such upload; start with POST /media/session' });
+  try {
+    await storage.putFile(req.params.id, name, req.body, req.get('content-type') || 'application/octet-stream');
+    res.json({ ok: true, name, bytes: req.body.length });
+  } catch (e) { res.status(500).json({ error: `storage: ${e.message}` }); }
+});
+
+app.post('/media/:id/done', requireKioskKey, async (req, res) => {
+  if (!storage) return noStorage(res);
+  const meta = await readMeta(req.params.id);
+  if (!meta) return res.status(404).json({ error: 'no such upload' });
+  const files = [...new Set((req.body?.files || []).map(safeName).filter(isFileName))];
+  try {
+    await storage.putMeta(meta.id, { ...meta, files, complete: true });
+    res.json({ id: meta.id, url: `${downloadBase(req)}/${meta.id}`, files });
+  } catch (e) { res.status(500).json({ error: `storage: ${e.message}` }); }
+});
+
+/** Older kiosks: the whole session in one JSON request (too big for Vercel; fine on a VPS). */
+app.post('/media', requireKioskKey, jsonMedia, async (req, res) => {
+  if (!storage) return noStorage(res);
   const { files = [], collectorId = null, card = null } = req.body;
   const id = crypto.randomBytes(16).toString('hex');
-  const dir = path.join(MEDIA_DIR, id);
-  fs.mkdirSync(dir, { recursive: true });
-
   const saved = [];
-  for (const f of files) {
-    const safe = String(f.name).replace(/[^a-z0-9._-]/gi, '_');
-    if (safe === 'meta.json' || safe.startsWith('.')) continue;
-    const b64 = String(f.dataUrl).split(',')[1] || '';
-    fs.writeFileSync(path.join(dir, safe), Buffer.from(b64, 'base64'));
-    saved.push(safe);
-  }
-  fs.writeFileSync(path.join(dir, 'meta.json'),
-    JSON.stringify({ id, collectorId, card, files: saved, at: new Date().toISOString() }, null, 2));
-
+  try {
+    for (const f of files) {
+      const name = safeName(f.name);
+      if (!isFileName(name)) continue;
+      const [head, b64 = ''] = String(f.dataUrl).split(',');
+      await storage.putFile(id, name, Buffer.from(b64, 'base64'), (head.match(/^data:([^;,]+)/) || [])[1] || 'application/octet-stream');
+      saved.push(name);
+    }
+    await storage.putMeta(id, { id, collectorId, card, files: saved, complete: true, at: new Date().toISOString() });
+  } catch (e) { return res.status(500).json({ error: `storage: ${e.message}` }); }
   res.json({ id, url: `${downloadBase(req)}/${id}`, files: saved });
 });
 
@@ -641,9 +701,13 @@ function downloadBase(req) {
 }
 
 
-app.get('/d/:id', (req, res) => {
-  const meta = readMeta(req.params.id);
+app.get('/d/:id', async (req, res) => {
+  const meta = await readMeta(req.params.id).catch(() => null);
   if (!meta) return res.status(404).send('This link has expired.');
+  if (meta.complete === false) {
+    return res.send('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="4">'
+      + '<body style="margin:0;background:#0d0f14;color:#e8ecf4;font:600 20px system-ui;text-align:center;padding-top:30vh">Your photos are still uploading…</body>');
+  }
   const items = meta.files.map(f =>
     `<a class="tile" href="/d/${meta.id}/${f}" download>
        ${/\.(png|jpg|gif)$/i.test(f) ? `<img src="/d/${meta.id}/${f}" alt="">` : ''}
@@ -666,12 +730,12 @@ app.get('/d/:id', (req, res) => {
   <div class="grid">${items}</div>`);
 });
 
-app.get('/d/:id/:file', (req, res) => {
-  const meta = readMeta(req.params.id);
+app.get('/d/:id/:file', async (req, res) => {
+  const meta = await readMeta(req.params.id).catch(() => null);
   // Only files the kiosk actually uploaded — never meta.json, which holds
   // collector ids, and never anything a crafted name might point at.
   if (!meta || !meta.files.includes(req.params.file)) return res.sendStatus(404);
-  res.sendFile(path.join(MEDIA_DIR, req.params.id, req.params.file));
+  try { await storage.sendFile(res, meta.id, req.params.file); } catch { if (!res.headersSent) res.sendStatus(502); }
 });
 
 app.get('/qr', async (req, res) => {
@@ -684,13 +748,10 @@ app.get('/qr', async (req, res) => {
 /* ================================================================== dex */
 
 /** "Collect them all" — what this collector has pulled this season. */
-app.get('/dex', requireKioskKey, (req, res) => {
+app.get('/dex', requireKioskKey, async (req, res) => {
   const who = req.query.id;
   const rows = [];
-  for (const id of fs.readdirSync(MEDIA_DIR)) {
-    const mf = path.join(MEDIA_DIR, id, 'meta.json');
-    if (!fs.existsSync(mf)) continue;
-    const m = JSON.parse(fs.readFileSync(mf, 'utf8'));
+  for (const m of storage ? await storage.allMeta().catch(() => []) : []) {
     if (who && m.collectorId !== who) continue;
     if (m.card) rows.push(m.card);
   }
@@ -698,26 +759,28 @@ app.get('/dex', requireKioskKey, (req, res) => {
   res.json({ collectorId: who || null, owned: [...owned], count: owned.size, cards: rows });
 });
 
-/* ============================================================== cleanup */
+/* ========================================================= start / export */
 
-setInterval(() => {
-  const cutoff = Date.now() - RETENTION_DAYS * 864e5;
-  for (const id of fs.readdirSync(MEDIA_DIR)) {
-    const dir = path.join(MEDIA_DIR, id);
-    try { if (fs.statSync(dir).mtimeMs < cutoff) fs.rmSync(dir, { recursive: true, force: true }); } catch {}
-  }
-}, 6 * 3600e3).unref();
+/**
+ * `node server/index.js` (booth PC, VPS): listen, and clean up old photos.
+ * Vercel (api/index.js) imports the app instead and handles each request
+ * itself; Vercel Blob deletes old photos on its own (ttlDays).
+ */
+if (require.main === module) {
+  setInterval(() => storage?.cleanup(), 6 * 3600e3).unref();
+  ensureSimulatedReader()
+    .catch(e => console.error(`  reader:  simulated setup failed — ${e.message}`))
+    .finally(() => app.listen(PORT, HOST, () => {
+      console.log(`HoloBooth server on http://127.0.0.1:${PORT}${HOST === '127.0.0.1' ? ' (local only — behind Caddy)' : ''}`);
+      console.log(`  public:  ${PUBLIC_URL || `none — download QR codes use http://${lanAddress() || '127.0.0.1'}:${PORT} (phones on this Wi-Fi only)`}`);
+      console.log(`  kiosk:   ${KIOSK_KEY ? 'x-kiosk-key required' : 'open (no KIOSK_KEY set)'}`);
+      console.log(`  stripe:  ${stripe ? 'configured' : 'NOT configured (set STRIPE_SECRET_KEY)'}`);
+      if (SMART_READER) {
+        console.log(`  reader:  ${READER_ID ? `${READER_ID}${SIMULATED ? ' (simulated — press T/D on the pay screen)' : ''}` : 'NOT registered — run `npm run reader:register`'}`);
+      }
+      console.log(`  catalog: ${Object.keys(STRIPE_CATALOG).length ? `${Object.keys(STRIPE_CATALOG).length} products synced` : 'not synced — run `npm run stripe:sync`'}`);
+      console.log(`  media:   ${storage ? storage.where : 'none'}`);
+    }));
+}
 
-ensureSimulatedReader()
-  .catch(e => console.error(`  reader:  simulated setup failed — ${e.message}`))
-  .finally(() => app.listen(PORT, HOST, () => {
-    console.log(`HoloBooth server on http://127.0.0.1:${PORT}${HOST === '127.0.0.1' ? ' (local only — behind Caddy)' : ''}`);
-    console.log(`  public:  ${PUBLIC_URL || `none — download QR codes use http://${lanAddress() || '127.0.0.1'}:${PORT} (phones on this Wi-Fi only)`}`);
-    console.log(`  kiosk:   ${KIOSK_KEY ? 'x-kiosk-key required' : 'open (no KIOSK_KEY set)'}`);
-    console.log(`  stripe:  ${stripe ? 'configured' : 'NOT configured (set STRIPE_SECRET_KEY)'}`);
-    if (SMART_READER) {
-      console.log(`  reader:  ${READER_ID ? `${READER_ID}${SIMULATED ? ' (simulated — press T/D on the pay screen)' : ''}` : 'NOT registered — run `npm run reader:register`'}`);
-    }
-    console.log(`  catalog: ${Object.keys(STRIPE_CATALOG).length ? `${Object.keys(STRIPE_CATALOG).length} products synced` : 'not synced — run `npm run stripe:sync`'}`);
-    console.log(`  media:   ${MEDIA_DIR}`);
-  }));
+module.exports = app;

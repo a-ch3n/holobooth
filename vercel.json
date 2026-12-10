@@ -1,5 +1,22 @@
 {
   "redirects": [
     { "source": "/", "destination": "/src/index.html", "permanent": false }
-  ]
+  ],
+  "rewrites": [
+    { "source": "/health", "destination": "/api/index" },
+    { "source": "/key-check", "destination": "/api/index" },
+    { "source": "/qr", "destination": "/api/index" },
+    { "source": "/media", "destination": "/api/index" },
+    { "source": "/media/:path*", "destination": "/api/index" },
+    { "source": "/d/:path*", "destination": "/api/index" },
+    { "source": "/checkout/:path*", "destination": "/api/index" },
+    { "source": "/ai/:path*", "destination": "/api/index" },
+    { "source": "/webhooks/:path*", "destination": "/api/index" }
+  ],
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "config/booth.config.json",
+      "maxDuration": 30
+    }
+  }
 }
