@@ -210,7 +210,7 @@ button, input, select, output { font-family: var(--hb-font); }
 }
 .badge-limited {
   display: inline-block; border: 1px solid var(--hb-steel); color: var(--hb-soft);
-  border-radius: var(--hb-radius-pill); padding: 2px 10px; font: 400 13px var(--hb-font); letter-spacing: .2em; text-transform: uppercase;
+  border-radius: var(--hb-radius-pill); padding: 4px 14px; font: 400 18px var(--hb-font); letter-spacing: .2em; text-transform: uppercase;
 }
 .picked { color: var(--hb-soft); font-size: 20px; }
 
@@ -227,8 +227,8 @@ button, input, select, output { font-family: var(--hb-font); }
 .product:active { transform: scale(.985); }
 .product.featured { border-color: var(--hb-steel); }
 .product .tag {
-  position: absolute; top: -15px; left: 28px; background: var(--hb-chrome-button); color: #000;
-  font: 500 13px var(--hb-font); letter-spacing: .2em; text-transform: uppercase; padding: 7px 14px; border-radius: var(--hb-radius-pill);
+  position: absolute; top: -18px; left: 28px; background: var(--hb-chrome-button); color: #000;
+  font: 500 18px/1 var(--hb-font); letter-spacing: .2em; text-transform: uppercase; padding: 9px 16px; border-radius: var(--hb-radius-pill);
 }
 .product h3 { margin: 0 0 8px; font: 400 24px/1.25 var(--hb-font); color: var(--hb-hi); }
 .product .blurb { color: var(--hb-soft); font-size: 18px; min-height: 58px; }
@@ -388,11 +388,14 @@ button, input, select, output { font-family: var(--hb-font); }
 .reveal-left { position: relative; display: grid; place-items: center; min-height: 0; }
 /* max-width AND max-height, with width/height auto, so the box fits both a
    card's 2.5:3.5 and a strip's much taller 2:6 without cropping either. */
+/* The stage shrink-wraps the card so the pack cover is exactly card-sized,
+   and floats both together. */
+.card-stage { position: relative; max-width: 100%; animation: float 6s ease-in-out .7s infinite; }
 #card-canvas {
-  max-width: min(100%, 460px); max-height: 76vh;
+  display: block; max-width: min(460px, calc(100vw - 48px)); max-height: 76vh; /* no % — the stage sizes to this */
   width: auto; height: auto; border-radius: 18px;
   box-shadow: 0 40px 90px rgba(0,0,0,.9), 0 0 0 1px var(--hb-line);
-  animation: cardIn .7s cubic-bezier(.2,.9,.25,1.1), float 6s ease-in-out .7s infinite;
+  animation: cardIn .7s cubic-bezier(.2,.9,.25,1.1);
 }
 @keyframes cardIn { from { transform: rotateY(60deg) scale(.8); opacity: 0; } }
 @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
@@ -404,17 +407,17 @@ button, input, select, output { font-family: var(--hb-font); }
 }
 @keyframes burst { 30% { opacity: 1; } 100% { opacity: 0; transform: scale(1.3); } }
 .pull-rarity {
-  display: inline-block; font: 400 18px var(--hb-font); letter-spacing: .4em; margin-right: -.4em;
-  text-transform: uppercase; color: var(--hb-soft); margin-bottom: 18px;
+  display: inline-block; font: 400 18px var(--hb-font); letter-spacing: .4em;
+  text-transform: uppercase; color: var(--hb-soft); margin: 40px -.4em 18px 0;
 }
 .pull-rarity.secret { background: var(--hb-chrome); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
 /* The pack-opening moment: the finished card sits underneath, fully rolled,
    but stays covered until the customer taps. */
 .pack-cover {
-  position: absolute; inset: 0; z-index: 2;
+  position: absolute; inset: -2px; z-index: 2; /* -2px hides the card edge under the cover's anti-aliasing */
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 36px;
-  border: 1px solid var(--hb-line); border-radius: 18px; cursor: pointer; color: var(--hb-hi); padding: 0;
+  border: 1px solid var(--hb-line); border-radius: 18px; cursor: pointer; color: var(--hb-hi); padding: 24px;
   background: var(--hb-panel);
 }
 .pack-cover-glow { display: none; }
@@ -526,6 +529,24 @@ button, input, select, output { font-family: var(--hb-font); }
 }
 .key:active { background: var(--hb-line); }
 .key-wide { flex: 2.4 1 0; font-size: 18px; letter-spacing: .14em; text-transform: uppercase; }
+
+/* 1366x768 and other short screens: tighten the vertical rhythm so the
+   whole keyboard fits without scrolling. Keys stay 64px. */
+@media (max-height: 820px) {
+  .bar { padding-top: 16px; padding-bottom: 16px; }
+  .pz { padding-top: 20px; padding-bottom: 20px; }
+  .fld { margin-bottom: 12px; }
+  .fld > span { margin-bottom: 6px; }
+  .fld-box { min-height: 64px; padding: 12px 22px; }
+  .kb { margin: 10px 0 12px; }
+  .center { padding: 40px 48px; }
+  .angle-card h2 { margin-bottom: 18px; }
+  .angle-live { width: min(100%, 720px, calc(36vh * 16 / 9)); margin-bottom: 18px; }
+  .angle-option { padding: 14px 24px 16px; }
+  .angle-option .ic { font-size: 32px; margin-bottom: 4px; }
+  .angle-status { margin-top: 4px; }
+  .angle-start { margin-top: 18px; }
+}
 
 .pad { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 26px; max-width: 460px; }
 .pad .key { min-height: 64px; font-size: 26px; font-weight: 300; }
